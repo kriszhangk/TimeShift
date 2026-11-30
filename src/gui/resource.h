@@ -33,4 +33,6 @@
 #define IDC_LBL_UNIT_MS2    1026
 #define IDC_LBL_UNIT_COUNT  1027
 
-#define IDC_CHK_FILES       1028
+#define IDC_RADIO_FILES       1028
+
+#define IDC_RADIO_DIR       1029

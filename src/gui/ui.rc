@@ -2,7 +2,7 @@
 #include <windows.h>
 #include "resource.h"
 
-IDD_MAIN DIALOGEX 0, 0, 440, 312
+IDD_MAIN DIALOGEX 0, 0, 440, 332
 STYLE DS_SETFONT | WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN
 EXSTYLE WS_EX_APPWINDOW
 CAPTION "TimeShift"
@@ -12,42 +12,44 @@ BEGIN
     CONTROL         "", IDC_EDIT_DIR, "Edit", ES_AUTOHSCROLL | WS_TABSTOP, 88, 47, 276, 14
     CONTROL         "浏览...", IDC_BTN_BROWSE, "Button", BS_OWNERDRAW | WS_TABSTOP, 372, 47, 48, 14
 
-    LTEXT           "目标时间", IDC_STATIC, 20, 74, 56, 12
-    CONTROL         "", IDC_EDIT_DATE, "Edit", ES_AUTOHSCROLL | WS_TABSTOP, 88, 73, 100, 14
-    CONTROL         "", IDC_EDIT_TIME, "Edit", ES_AUTOHSCROLL | WS_TABSTOP, 196, 73, 66, 14
-    CONTROL         "同时注入子进程", IDC_CHK_CHILDREN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 272, 73, 148, 14
+    CONTROL         "选择目录", IDC_RADIO_DIR, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 88, 67, 92, 14
+    CONTROL         "指定 EXE（可多选）", IDC_RADIO_FILES, "Button", BS_AUTORADIOBUTTON | WS_TABSTOP, 188, 67, 144, 14
 
-    LTEXT           "时间模式", IDC_STATIC, 20, 98, 56, 12
+    LTEXT           "目标时间", IDC_STATIC, 20, 94, 56, 12
+    CONTROL         "", IDC_EDIT_DATE, "Edit", ES_AUTOHSCROLL | WS_GROUP | WS_TABSTOP, 88, 93, 100, 14
+    CONTROL         "", IDC_EDIT_TIME, "Edit", ES_AUTOHSCROLL | WS_TABSTOP, 196, 93, 66, 14
+    CONTROL         "同时注入子进程", IDC_CHK_CHILDREN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 272, 93, 148, 14
+
+    LTEXT           "时间模式", IDC_STATIC, 20, 118, 56, 12
     CONTROL         "偏移：时间继续流逝", IDC_RADIO_OFFSET, "Button",
-                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 88, 98, 124, 14
+                    BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 88, 118, 124, 14
     CONTROL         "固定：冻结该时刻", IDC_RADIO_FREEZE, "Button",
-                    BS_AUTORADIOBUTTON | WS_TABSTOP, 216, 98, 124, 14
+                    BS_AUTORADIOBUTTON | WS_TABSTOP, 216, 118, 124, 14
 
-    LTEXT           "轮询间隔", IDC_LBL_INTERVAL, 20, 124, 54, 12
-    CONTROL         "", IDC_EDIT_INTERVAL, "Edit", ES_NUMBER | WS_TABSTOP, 78, 123, 42, 14
-    LTEXT           "毫秒", IDC_LBL_UNIT_MS1, 124, 124, 22, 12
-    LTEXT           "延时注入", IDC_LBL_DELAY, 152, 124, 54, 12
-    CONTROL         "", IDC_EDIT_DELAY, "Edit", ES_NUMBER | WS_TABSTOP, 210, 123, 42, 14
-    LTEXT           "毫秒", IDC_LBL_UNIT_MS2, 256, 124, 22, 12
-    LTEXT           "注入上限", IDC_LBL_MAXINJECT, 284, 124, 54, 12
-    CONTROL         "", IDC_EDIT_MAXINJECT, "Edit", ES_NUMBER | WS_TABSTOP, 342, 123, 42, 14
-    LTEXT           "个", IDC_LBL_UNIT_COUNT, 388, 124, 24, 12
+    LTEXT           "轮询间隔", IDC_LBL_INTERVAL, 20, 144, 54, 12
+    CONTROL         "", IDC_EDIT_INTERVAL, "Edit", ES_NUMBER | WS_TABSTOP, 78, 143, 42, 14
+    LTEXT           "毫秒", IDC_LBL_UNIT_MS1, 124, 144, 22, 12
+    LTEXT           "延时注入", IDC_LBL_DELAY, 152, 144, 54, 12
+    CONTROL         "", IDC_EDIT_DELAY, "Edit", ES_NUMBER | WS_TABSTOP, 210, 143, 42, 14
+    LTEXT           "毫秒", IDC_LBL_UNIT_MS2, 256, 144, 22, 12
+    LTEXT           "注入上限", IDC_LBL_MAXINJECT, 284, 144, 54, 12
+    CONTROL         "", IDC_EDIT_MAXINJECT, "Edit", ES_NUMBER | WS_TABSTOP, 342, 143, 42, 14
+    LTEXT           "个", IDC_LBL_UNIT_COUNT, 388, 144, 24, 12
 
-    CONTROL         "指定 EXE（可多选）", IDC_CHK_FILES, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 20, 142, 132, 14
-    LTEXT           "多个文件用 | 分隔；上限 0 = 不限", IDC_STATIC_HINT, 164, 143, 256, 12
+    LTEXT           "注入上限 0 = 不限；延时注入 0 = 立即", IDC_STATIC_HINT, 20, 163, 400, 12
 
-    CONTROL         "测试注入", IDC_BTN_SELFTEST, "Button", BS_OWNERDRAW | WS_TABSTOP, 20, 166, 76, 18
-    CONTROL         "停止监控", IDC_BTN_STOP, "Button", BS_OWNERDRAW | WS_TABSTOP, 240, 166, 76, 18
-    CONTROL         "开始监控", IDC_BTN_START, "Button", BS_OWNERDRAW | BS_DEFPUSHBUTTON | WS_TABSTOP, 324, 166, 96, 18
+    CONTROL         "测试注入", IDC_BTN_SELFTEST, "Button", BS_OWNERDRAW | WS_TABSTOP, 20, 186, 76, 18
+    CONTROL         "停止监控", IDC_BTN_STOP, "Button", BS_OWNERDRAW | WS_TABSTOP, 240, 186, 76, 18
+    CONTROL         "开始监控", IDC_BTN_START, "Button", BS_OWNERDRAW | BS_DEFPUSHBUTTON | WS_TABSTOP, 324, 186, 96, 18
 
-    LTEXT           "就绪", IDC_STATIC_STATUS, 20, 192, 270, 12
+    LTEXT           "就绪", IDC_STATIC_STATUS, 20, 212, 270, 12
 
     CONTROL         "", IDC_EDIT_LOG, "Edit",
                     WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-                    26, 234, 388, 62
+                    26, 254, 388, 62
 
-    CONTROL         "以管理员身份重启", IDC_BTN_ELEVATE, "Button", BS_OWNERDRAW | WS_TABSTOP, 300, 188, 110, 14
-    CONTROL         "清空日志", IDC_BTN_CLEAR, "Button", BS_OWNERDRAW | WS_TABSTOP, 366, 211, 44, 14
+    CONTROL         "以管理员身份重启", IDC_BTN_ELEVATE, "Button", BS_OWNERDRAW | WS_TABSTOP, 300, 208, 110, 14
+    CONTROL         "清空日志", IDC_BTN_CLEAR, "Button", BS_OWNERDRAW | WS_TABSTOP, 366, 231, 44, 14
 
     CONTROL         "", IDC_BTN_THEME, "Button", BS_OWNERDRAW | WS_TABSTOP, 374, 13, 16, 14
     CONTROL         "", IDC_BTN_MIN, "Button", BS_OWNERDRAW, 396, 13, 14, 14
@@ -55,8 +57,8 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,1,1,0
+PRODUCTVERSION 1,1,1,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -66,11 +68,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "TimeShift"
             VALUE "FileDescription", "TimeShift 目录进程时间虚拟化"
-            VALUE "FileVersion", "1.1.0.0"
+            VALUE "FileVersion", "1.1.1.0"
             VALUE "InternalName", "TimeShiftGui"
             VALUE "OriginalFilename", "TimeShiftGui.exe"
             VALUE "ProductName", "TimeShift"
-            VALUE "ProductVersion", "1.1.0.0"
+            VALUE "ProductVersion", "1.1.1.0"
         END
     END
     BLOCK "VarFileInfo"

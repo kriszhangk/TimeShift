@@ -47,6 +47,7 @@ foreach ($d in @('bin\x64', 'bin\x86',
                  'build\obj\x64\hook', 'build\obj\x64\monitor', 'build\obj\x64\gui',
                  'build\obj\x64\probe',
                  'build\obj\x64\tests',
+                 'build\obj\x64\guitests',
                  'build\obj\x86\hook', 'build\obj\x86\inject', 'build\obj\x86\probe')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $root $d) | Out-Null
 }
@@ -89,6 +90,8 @@ if errorlevel 1 exit /b 1
 cl $cflags /Fe:bin\x64\TimeProbe.exe src\probe\probe.cpp src\common\ts_time.cpp /Fo:build\obj\x64\probe\ /link /INCREMENTAL:NO
 if errorlevel 1 exit /b 1
 cl $cflags /Fe:bin\x64\TimeShiftTests.exe tests\time_tests.cpp src\common\ts_time.cpp src\common\ts_common.cpp /Fo:build\obj\x64\tests\ /link /INCREMENTAL:NO
+if errorlevel 1 exit /b 1
+cl $cflags /Fe:bin\x64\TimeShiftGuiTests.exe tests\gui_tests.cpp src\common\ts_common.cpp src\common\ts_time.cpp src\common\ts_inject.cpp src\common\ts_engine.cpp build\obj\x64\gui\ui.res /Fo:build\obj\x64\guitests\ /link /INCREMENTAL:NO /SUBSYSTEM:CONSOLE
 if errorlevel 1 exit /b 1
 "@
 

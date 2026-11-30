@@ -792,7 +792,7 @@ int wmain(int argc, wchar_t** argv)
     }
     if (opt.version)
     {
-        LogLine(L"TimeShift 1.1 (%s)", sizeof(void*) == 8 ? L"x64" : L"x86");
+        LogLine(L"TimeShift 1.1.1 (%s)", sizeof(void*) == 8 ? L"x64" : L"x86");
         return 0;
     }
 

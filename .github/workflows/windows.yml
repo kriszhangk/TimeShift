@@ -22,7 +22,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path build/package | Out-Null
           Copy-Item bin/x64, bin/x86 -Destination build/package -Recurse
-          Remove-Item build/package/x64/TimeShiftTests.exe
+          Remove-Item build/package/x64/TimeShift*Tests.exe*
           Copy-Item README.md, config.ini, StartTimeShift.cmd -Destination build/package
           Copy-Item docs -Destination build/package -Recurse
       - uses: actions/upload-artifact@v4

@@ -321,7 +321,7 @@ void UpdateControls()
 {
     const bool running = g.running;
     const int inputs[] = { IDC_EDIT_DIR, IDC_BTN_BROWSE, IDC_EDIT_DATE, IDC_EDIT_TIME,
-                           IDC_CHK_FILES, IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE,
+                           IDC_RADIO_DIR, IDC_RADIO_FILES, IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE,
                            IDC_EDIT_INTERVAL, IDC_EDIT_DELAY, IDC_EDIT_MAXINJECT,
                            IDC_BTN_START };
     for (int id : inputs)
@@ -384,7 +384,7 @@ void DrawChoiceControl(HWND hwnd, HDC dc)
     FillSolid(dc, rc, g_pal.bg);
 
     const int id = GetDlgCtrlID(hwnd);
-    const bool radio = (id == IDC_RADIO_OFFSET || id == IDC_RADIO_FREEZE);
+    const bool radio = (id == IDC_RADIO_OFFSET || id == IDC_RADIO_FREEZE || id == IDC_RADIO_DIR || id == IDC_RADIO_FILES);
     const bool checked = SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
     const bool disabled = !IsWindowEnabled(hwnd);
     const bool hot = id > 0 && id < (int)_countof(g_hot) && g_hot[id];
@@ -668,7 +668,7 @@ void EnsureUiResources(HWND dlg)
     g.unitX = unit.right > 0 ? unit.right : 4;
     g.unitY = unit.bottom > 0 ? unit.bottom : 8;
     g.layoutWidth = 440 * g.unitX / 4;
-    g.layoutHeight = 312 * g.unitY / 8;
+    g.layoutHeight = 332 * g.unitY / 8;
 
     if (!g.baseFont)
         g.baseFont = MakeFont(9, FW_NORMAL, L"Microsoft YaHei UI");
@@ -722,7 +722,7 @@ void EnsureUiResources(HWND dlg)
             SetWindowSubclass(field, FieldSubclassProc, (UINT_PTR)id, (DWORD_PTR)id);
     }
 
-    const int choices[] = { IDC_CHK_FILES, IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE };
+    const int choices[] = { IDC_RADIO_DIR, IDC_RADIO_FILES, IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE };
     for (int id : choices)
     {
         if (HWND choice = GetDlgItem(dlg, id))
@@ -971,7 +971,7 @@ const wchar_t* FieldHint(int id)
     switch (id)
     {
     case IDC_EDIT_DIR:
-        return L"选择目录，或勾选指定 EXE 后选择文件";
+        return L"在下方选择目录或指定 EXE，再点浏览";
     case IDC_EDIT_DATE:
         return L"2026-11-30";
     case IDC_EDIT_TIME:
@@ -1448,7 +1448,7 @@ void LoadSettings(HWND dlg)
         }
         else if (_wcsicmp(key.c_str(), L"FileTargets") == 0)
         {
-            CheckDlgButton(dlg, IDC_CHK_FILES, value == L"1" ? BST_CHECKED : BST_UNCHECKED);
+            CheckRadioButton(dlg, IDC_RADIO_FILES, IDC_RADIO_DIR, value == L"1" ? IDC_RADIO_FILES : IDC_RADIO_DIR);
         }
         else if (_wcsicmp(key.c_str(), L"Date") == 0)
         {
@@ -1514,7 +1514,7 @@ void SaveSettings(HWND dlg)
 
     std::wstring settings = buffer;
     settings += L"Dir=" + GetDlgText(dlg, IDC_EDIT_DIR) + L"\r\nFileTargets=";
-    settings += IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED ? L"1\r\n" : L"0\r\n";
+    settings += IsDlgButtonChecked(dlg, IDC_RADIO_FILES) == BST_CHECKED ? L"1\r\n" : L"0\r\n";
     TsWriteTextFileUtf8(SettingsPath(), settings);
 }
 
@@ -1566,7 +1566,7 @@ bool StartMonitoring(HWND dlg, std::wstring* error)
     }
 
     std::wstring input = TrimW(GetDlgText(dlg, IDC_EDIT_DIR));
-    const bool fileTargets = IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED;
+    const bool fileTargets = IsDlgButtonChecked(dlg, IDC_RADIO_FILES) == BST_CHECKED;
     std::wstring dir;
     std::vector<std::wstring> exes;
     if (fileTargets)
@@ -1899,7 +1899,7 @@ void RunSelfTest(HWND dlg)
         return;
     }
 
-    if (IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED)
+    if (IsDlgButtonChecked(dlg, IDC_RADIO_FILES) == BST_CHECKED)
     {
         SelfTestOutcome engine = RunEngineSelfTest();
         AppendLog(engine.message);
@@ -1940,114 +1940,69 @@ void RunSelfTest(HWND dlg)
 
 // ------------------------------------------------------------- elevation ---
 
-std::wstring OriginalArguments()
+std::wstring QuoteRestartArgument(const std::wstring& value)
 {
-    const wchar_t* cursor = GetCommandLineW();
-    if (*cursor == L'"')
-    {
-        ++cursor;
-        while (*cursor && *cursor != L'"')
-            ++cursor;
-        if (*cursor == L'"')
-            ++cursor;
+    std::wstring result = L"\"";
+    size_t slashes = 0;
+    for (wchar_t c : value) {
+        if (c == L'\\') { ++slashes; continue; }
+        result.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+        slashes = 0;
+        result.push_back(c);
     }
-    else
-    {
-        while (*cursor && *cursor != L' ')
-            ++cursor;
-    }
-    while (*cursor == L' ')
-        ++cursor;
-    return cursor;
+    result.append(slashes * 2, L'\\');
+    return result + L"\"";
 }
 
-std::wstring InstalledGuiPath()
+std::wstring BuildRestartArguments(HWND dlg)
 {
-    wchar_t programFiles[MAX_PATH + 1] = {};
-    DWORD length = GetEnvironmentVariableW(L"ProgramFiles", programFiles, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH)
-        return L"C:\\Program Files\\TimeShift\\x64\\TimeShiftGui.exe";
-    return std::wstring(programFiles, length) + L"\\TimeShift\\x64\\TimeShiftGui.exe";
+    std::wstring arguments;
+    auto add = [&](const wchar_t* option, const std::wstring& value) {
+        arguments += option;
+        arguments += L" " + QuoteRestartArgument(value) + L" ";
+    };
+    const std::wstring target = TrimW(GetDlgText(dlg, IDC_EDIT_DIR));
+    if (IsDlgButtonChecked(dlg, IDC_RADIO_FILES) == BST_CHECKED) {
+        for (const auto& file : TsSplitExeList(target)) add(L"--exe", file);
+    } else add(L"--dir", target);
+    add(L"--time", TrimW(GetDlgText(dlg, IDC_EDIT_DATE)) + L" " + TrimW(GetDlgText(dlg, IDC_EDIT_TIME)));
+    add(L"--mode", IsDlgButtonChecked(dlg, IDC_RADIO_FREEZE) == BST_CHECKED ? L"freeze" : L"offset");
+    add(L"--interval", GetDlgText(dlg, IDC_EDIT_INTERVAL));
+    add(L"--delay", GetDlgText(dlg, IDC_EDIT_DELAY));
+    add(L"--max-injections", GetDlgText(dlg, IDC_EDIT_MAXINJECT));
+    if (!g.logPath.empty()) add(L"--log", g.logPath);
+    arguments += IsDlgButtonChecked(dlg, IDC_CHK_CHILDREN) == BST_CHECKED ? L"--children" : L"--no-children";
+    arguments += L" --no-handoff";
+    if (g.running) arguments += L" --start";
+    return arguments;
 }
 
-// When started without full rights (e.g. directly from the workspace), restart
-// through the shell / installed copy which gets the full administrator token.
-void HandOffToElevatedCopy(HWND dlg)
-{
-    if (g.integrityRid >= SECURITY_MANDATORY_MEDIUM_RID || g_cli.noHandoff)
-        return;
-
-    std::wstring installed = InstalledGuiPath();
-    std::wstring target = (_wcsicmp(g.exePath.c_str(), installed.c_str()) == 0)
-                              ? g.exePath
-                              : installed;
-    if (!TsFileExists(target))
-        return;
-
-    std::wstring args = OriginalArguments();
-    args += L" --no-handoff";
-
-    HINSTANCE result = ShellExecuteW(dlg, L"open", target.c_str(), args.c_str(),
-                                     nullptr, SW_SHOWNORMAL);
-    if ((INT_PTR)result > 32)
-    {
-        CloseDialog(dlg);
-    }
-    else
-    {
-        AppendLog(L"[!] 以完整权限重启失败（错误 " + std::to_wstring((INT_PTR)result) +
-                  L"）。请双击 StartTimeShift.cmd 启动。");
-    }
-}
-
+using ElevationLauncher = BOOL (WINAPI*)(SHELLEXECUTEINFOW*);
+ElevationLauncher g_elevationLauncher = ShellExecuteExW;
 void RestartElevated(HWND dlg)
 {
-    if (g.integrityRid < SECURITY_MANDATORY_MEDIUM_RID)
-    {
-        HandOffToElevatedCopy(dlg);
+    // Explicit user action always requests runas, including low-integrity and
+    // --no-handoff sessions. Never silently switch to another installed copy.
+    const std::wstring arguments = BuildRestartArguments(dlg);
+    SHELLEXECUTEINFOW request = { sizeof(request) };
+    request.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    request.hwnd = dlg;
+    request.lpVerb = L"runas";
+    request.lpFile = g.exePath.c_str();
+    request.lpParameters = arguments.c_str();
+    request.lpDirectory = g.exeDir.c_str();
+    request.nShow = SW_SHOWNORMAL;
+    AppendLog(L"[权限] 正在请求管理员重启，请确认 Windows UAC 提示。");
+    if (!g_elevationLauncher(&request)) {
+        const DWORD error = GetLastError();
+        const std::wstring message = error == ERROR_CANCELLED
+            ? L"已取消管理员重启；当前窗口继续运行。"
+            : L"管理员重启失败：" + TsFormatError(error) + L"。请从资源管理器右键当前程序，以管理员身份运行。";
+        AppendLog(L"[!] " + message);
+        SetStatus(message);
         return;
     }
-
-    std::wstring dir = TrimW(GetDlgText(dlg, IDC_EDIT_DIR));
-    SYSTEMTIME date = {};
-    SYSTEMTIME tm = {};
-    if (!ParseDateText(TrimW(GetDlgText(dlg, IDC_EDIT_DATE)), &date))
-        GetLocalTime(&date);
-    if (!ParseTimeText(TrimW(GetDlgText(dlg, IDC_EDIT_TIME)), &tm))
-        tm.wHour = 10;
-
-    const bool freeze = IsDlgButtonChecked(dlg, IDC_RADIO_FREEZE) == BST_CHECKED;
-    const bool children = IsDlgButtonChecked(dlg, IDC_CHK_CHILDREN) == BST_CHECKED;
-    int interval = _wtoi(TrimW(GetDlgText(dlg, IDC_EDIT_INTERVAL)).c_str());
-    if (interval < 1)
-        interval = 10;
-
-    wchar_t params[2048];
-    swprintf_s(params,
-               L"--time \"%04u-%02u-%02u %02u:%02u:%02u\" --mode %s %s "
-               L"--interval %d%s",
-               date.wYear, date.wMonth, date.wDay,
-               tm.wHour, tm.wMinute, tm.wSecond,
-               freeze ? L"freeze" : L"offset",
-               children ? L"--children" : L"--no-children",
-               interval, g.running ? L" --start" : L"");
-
-    std::wstring arguments;
-    if (IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED) {
-        for (const auto& file : TsSplitExeList(dir)) arguments += L"--exe \"" + file + L"\" ";
-    } else arguments = L"--dir \"" + dir + L"\" ";
-    arguments += params;
-    HINSTANCE result = ShellExecuteW(dlg, L"runas", g.exePath.c_str(), arguments.c_str(), g.exeDir.c_str(),
-                                     SW_SHOWNORMAL);
-    if ((INT_PTR)result <= 32)
-    {
-        MessageBoxW(dlg,
-                    L"提升权限失败（可能取消了 UAC 提示）。\r\n"
-                    L"请关闭本窗口，右键 TimeShiftGui.exe → 以管理员身份运行。",
-                    L"TimeShift", MB_ICONWARNING);
-        return;
-    }
-
+    if (request.hProcess) CloseHandle(request.hProcess);
     CloseDialog(dlg);
 }
 
@@ -2063,7 +2018,7 @@ void BrowseFolder(HWND dlg){
 
     DWORD flags = 0;
     dialog->GetOptions(&flags);
-    const bool files = IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED;
+    const bool files = IsDlgButtonChecked(dlg, IDC_RADIO_FILES) == BST_CHECKED;
     dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST |
                        (files ? (FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST) : FOS_PICKFOLDERS));
     if (files) {
@@ -2116,11 +2071,11 @@ void ApplyCommandLine(HWND dlg)
 {
     if (!g_cli.dir.empty()) {
         SetDlgItemTextW(dlg, IDC_EDIT_DIR, g_cli.dir.c_str());
-        CheckDlgButton(dlg, IDC_CHK_FILES, BST_UNCHECKED);
+        CheckRadioButton(dlg, IDC_RADIO_FILES, IDC_RADIO_DIR, IDC_RADIO_DIR);
     }
     if (!g_cli.exes.empty()) {
         SetDlgItemTextW(dlg, IDC_EDIT_DIR, TsJoinExeList(g_cli.exes).c_str());
-        CheckDlgButton(dlg, IDC_CHK_FILES, BST_CHECKED);
+        CheckRadioButton(dlg, IDC_RADIO_FILES, IDC_RADIO_DIR, IDC_RADIO_FILES);
     }
 
     if (!g_cli.time.empty())
@@ -2167,6 +2122,7 @@ void InitDialog(HWND dlg)
     ten.wHour = 10;
     SetTimeControl(dlg, ten);
 
+    CheckRadioButton(dlg, IDC_RADIO_FILES, IDC_RADIO_DIR, IDC_RADIO_DIR);
     CheckRadioButton(dlg, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE, IDC_RADIO_OFFSET);
     CheckDlgButton(dlg, IDC_CHK_CHILDREN, BST_CHECKED);
     SetDlgItemInt(dlg, IDC_EDIT_INTERVAL, 10, FALSE);
@@ -2191,7 +2147,7 @@ void InitDialog(HWND dlg)
     if (g.integrityRid < SECURITY_MANDATORY_MEDIUM_RID)
     {
         AppendLog(L"警告: 当前为低完整性（受限）环境，无法注入普通程序。"
-                  L"请从 C:\\Program Files\\TimeShift 运行，或双击 StartTimeShift.cmd。");
+                  L"请点击“以管理员身份重启”并确认 UAC；若请求被拒绝，请从资源管理器右键当前程序运行。");
     }
     else if (!g.elevated)
     {
@@ -2278,6 +2234,14 @@ INT_PTR CALLBACK DialogProc(HWND dlg, UINT message, WPARAM wParam, LPARAM lParam
     case WM_COMMAND:
         switch (LOWORD(wParam))
         {
+        case IDC_RADIO_DIR:
+        case IDC_RADIO_FILES:
+            if (HIWORD(wParam) == BN_CLICKED) {
+                CheckRadioButton(dlg, IDC_RADIO_FILES, IDC_RADIO_DIR, LOWORD(wParam));
+                InvalidateRect(GetDlgItem(dlg, IDC_EDIT_DIR), nullptr, TRUE);
+            }
+            return TRUE;
+
         case IDC_BTN_BROWSE:
             BrowseFolder(dlg);
             return TRUE;
@@ -2340,7 +2304,7 @@ INT_PTR CALLBACK DialogProc(HWND dlg, UINT message, WPARAM wParam, LPARAM lParam
         {
             static bool adjusting = false;
             const int wantW = g.layoutWidth > 0 ? g.layoutWidth : 440 * g.unitX / 4;
-            const int wantH = g.layoutHeight > 0 ? g.layoutHeight : 312 * g.unitY / 8;
+            const int wantH = g.layoutHeight > 0 ? g.layoutHeight : 332 * g.unitY / 8;
             RECT client = {};
             GetClientRect(dlg, &client);
             if (!adjusting && (client.right != wantW || client.bottom != wantH))

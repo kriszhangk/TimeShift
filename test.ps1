@@ -47,6 +47,8 @@ foreach ($file in @($exe, $probe, $probe32)) {
 }
 & (Join-Path $root 'bin\x64\TimeShiftTests.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Time parsing regression tests failed' }
+& (Join-Path $root 'bin\x64\TimeShiftGuiTests.exe')
+if ($LASTEXITCODE -ne 0) { throw 'GUI mode/elevation regression tests failed' }
 
 Write-Host "=== TimeShift test suite ===" -ForegroundColor Cyan
 
