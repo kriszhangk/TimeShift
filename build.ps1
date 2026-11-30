@@ -88,7 +88,7 @@ cl $cflags /Fe:bin\x64\TimeShiftGui.exe src\common\ts_common.cpp src\common\ts_t
 if errorlevel 1 exit /b 1
 cl $cflags /Fe:bin\x64\TimeProbe.exe src\probe\probe.cpp src\common\ts_time.cpp /Fo:build\obj\x64\probe\ /link /INCREMENTAL:NO
 if errorlevel 1 exit /b 1
-cl $cflags /Fe:bin\x64\TimeShiftTests.exe tests\time_tests.cpp src\common\ts_time.cpp /Fo:build\obj\x64\tests\ /link /INCREMENTAL:NO
+cl $cflags /Fe:bin\x64\TimeShiftTests.exe tests\time_tests.cpp src\common\ts_time.cpp src\common\ts_common.cpp /Fo:build\obj\x64\tests\ /link /INCREMENTAL:NO
 if errorlevel 1 exit /b 1
 "@
 

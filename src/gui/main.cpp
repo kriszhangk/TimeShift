@@ -12,6 +12,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <share.h>
 #include <stdlib.h>
 #include <math.h>
 #include <wchar.h>
@@ -145,6 +146,7 @@ GuiState g;
 struct CliOptions
 {
     std::wstring dir;
+    std::vector<std::wstring> exes;
     std::wstring time;
     uint32_t     mode = kTsModeOffset;
     int          interval = 0;
@@ -309,7 +311,7 @@ void UpdateStatusText()
     }
     else
     {
-        SetStatus(L"就绪 · 选择目录并设置目标时间，然后点击「开始监控」");
+        SetStatus(L"就绪 · 选择目录或 EXE 并设置目标时间，然后点击「开始监控」");
     }
 }
 
@@ -319,7 +321,7 @@ void UpdateControls()
 {
     const bool running = g.running;
     const int inputs[] = { IDC_EDIT_DIR, IDC_BTN_BROWSE, IDC_EDIT_DATE, IDC_EDIT_TIME,
-                           IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE,
+                           IDC_CHK_FILES, IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE,
                            IDC_EDIT_INTERVAL, IDC_EDIT_DELAY, IDC_EDIT_MAXINJECT,
                            IDC_BTN_START };
     for (int id : inputs)
@@ -720,7 +722,7 @@ void EnsureUiResources(HWND dlg)
             SetWindowSubclass(field, FieldSubclassProc, (UINT_PTR)id, (DWORD_PTR)id);
     }
 
-    const int choices[] = { IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE };
+    const int choices[] = { IDC_CHK_FILES, IDC_CHK_CHILDREN, IDC_RADIO_OFFSET, IDC_RADIO_FREEZE };
     for (int id : choices)
     {
         if (HWND choice = GetDlgItem(dlg, id))
@@ -739,7 +741,7 @@ void EnsureUiResources(HWND dlg)
             { IDC_BTN_THEME, L"切换浅色 / 深色主题" },
             { IDC_BTN_MIN, L"最小化" },
             { IDC_BTN_CLOSE, L"关闭" },
-            { IDC_BTN_SELFTEST, L"在当前目录里启动测试程序并验证注入" },
+            { IDC_BTN_SELFTEST, L"目录模式验证监控与注入；EXE 模式仅验证注入引擎" },
         };
         for (const auto& entry : tips)
         {
@@ -969,7 +971,7 @@ const wchar_t* FieldHint(int id)
     switch (id)
     {
     case IDC_EDIT_DIR:
-        return L"例如 C:\\Program Files\\SomeApp";
+        return L"选择目录，或勾选指定 EXE 后选择文件";
     case IDC_EDIT_DATE:
         return L"2026-11-30";
     case IDC_EDIT_TIME:
@@ -1444,6 +1446,10 @@ void LoadSettings(HWND dlg)
         {
             SetDlgItemTextW(dlg, IDC_EDIT_DIR, value.c_str());
         }
+        else if (_wcsicmp(key.c_str(), L"FileTargets") == 0)
+        {
+            CheckDlgButton(dlg, IDC_CHK_FILES, value == L"1" ? BST_CHECKED : BST_UNCHECKED);
+        }
         else if (_wcsicmp(key.c_str(), L"Date") == 0)
         {
             SYSTEMTIME st = {};
@@ -1494,10 +1500,9 @@ void SaveSettings(HWND dlg)
 
     wchar_t buffer[2048];
     swprintf_s(buffer,
-               L"[Gui]\r\nDir=%s\r\nDate=%s\r\nTime=%s\r\n"
+               L"[Gui]\r\nDate=%s\r\nTime=%s\r\n"
                L"Mode=%s\r\nChildren=%d\r\nInterval=%d\r\nDelay=%d\r\nMaxInjections=%d\r\n"
                L"Theme=%s\r\n",
-               GetDlgText(dlg, IDC_EDIT_DIR).c_str(),
                dateText.c_str(),
                timeText.c_str(),
                IsDlgButtonChecked(dlg, IDC_RADIO_FREEZE) == BST_CHECKED ? L"freeze" : L"offset",
@@ -1507,7 +1512,10 @@ void SaveSettings(HWND dlg)
                _wtoi(GetDlgText(dlg, IDC_EDIT_MAXINJECT).c_str()),
                g.themeDark ? L"dark" : L"light");
 
-    TsWriteTextFileUtf8(SettingsPath(), buffer);
+    std::wstring settings = buffer;
+    settings += L"Dir=" + GetDlgText(dlg, IDC_EDIT_DIR) + L"\r\nFileTargets=";
+    settings += IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED ? L"1\r\n" : L"0\r\n";
+    TsWriteTextFileUtf8(SettingsPath(), settings);
 }
 
 // ------------------------------------------------------------ monitoring ---
@@ -1558,19 +1566,28 @@ bool StartMonitoring(HWND dlg, std::wstring* error)
     }
 
     std::wstring input = TrimW(GetDlgText(dlg, IDC_EDIT_DIR));
-    if (input.empty())
-    {
-        *error = L"请先选择要监控的目录";
-        return false;
-    }
-
+    const bool fileTargets = IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED;
     std::wstring dir;
-    if (!TsNormalizeDir(input, dir) || !TsIsDirectory(dir))
+    std::vector<std::wstring> exes;
+    if (fileTargets)
     {
-        *error = L"目录不存在：\r\n" + input;
-        return false;
+        exes = TsSplitExeList(input);
+        if (exes.empty()) { *error = L"请选择至少一个 EXE 文件"; return false; }
+        for (auto& path : exes)
+        {
+            std::wstring normalized;
+            if (!TsNormalizeExePath(path, normalized))
+            { *error = L"EXE 文件不存在或无法访问：\r\n" + path; return false; }
+            path = normalized;
+        }
+        SetDlgItemTextW(dlg, IDC_EDIT_DIR, TsJoinExeList(exes).c_str());
     }
-    SetDlgItemTextW(dlg, IDC_EDIT_DIR, dir.c_str());
+    else
+    {
+        if (!TsNormalizeDir(input, dir) || !TsIsDirectory(dir))
+        { *error = L"目录不存在：\r\n" + input; return false; }
+        SetDlgItemTextW(dlg, IDC_EDIT_DIR, dir.c_str());
+    }
 
     SYSTEMTIME local = {};
     if (!ReadLocalTimeFromControls(dlg, &local, error))
@@ -1622,6 +1639,7 @@ bool StartMonitoring(HWND dlg, std::wstring* error)
 
     TsEngineOptions options;
     options.watchDir = dir;
+    options.watchExes = exes;
     options.cfg = cfg;
     options.pollMs = interval;
     options.delayMs = delayMs;
@@ -1641,7 +1659,8 @@ bool StartMonitoring(HWND dlg, std::wstring* error)
     g.cfg = cfg;
 
     AppendLog(L"====== 开始监控 ======");
-    AppendLog(L"目录: " + dir);
+    if (exes.empty()) AppendLog(L"目录: " + dir);
+    else for (const auto& path : exes) AppendLog(L"EXE: " + path);
     AppendLog(L"目标时间: " + TsFormatLocal(target) + L" (本地) / " + TsFormatUtc(target) + L" (UTC)");
     AppendLog(freeze ? L"模式: 固定时间（冻结）" : L"模式: 偏移时间（继续流逝）");
     AppendLog(children ? L"子进程: 跟随注入" : L"子进程: 不处理");
@@ -1880,6 +1899,15 @@ void RunSelfTest(HWND dlg)
         return;
     }
 
+    if (IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED)
+    {
+        SelfTestOutcome engine = RunEngineSelfTest();
+        AppendLog(engine.message);
+        AppendLog(engine.passed ? L"[selftest] PARTIAL 引擎正常；请重新启动选中的 EXE 验证文件监控"
+                                : L"[selftest] FAIL 注入引擎异常");
+        return;
+    }
+
     std::wstring dir = TrimW(GetDlgText(dlg, IDC_EDIT_DIR));
     if (dir.empty() || !TsIsDirectory(dir))
     {
@@ -1996,15 +2024,20 @@ void RestartElevated(HWND dlg)
 
     wchar_t params[2048];
     swprintf_s(params,
-               L"--dir \"%s\" --time \"%04u-%02u-%02u %02u:%02u:%02u\" --mode %s %s "
+               L"--time \"%04u-%02u-%02u %02u:%02u:%02u\" --mode %s %s "
                L"--interval %d%s",
-               dir.c_str(), date.wYear, date.wMonth, date.wDay,
+               date.wYear, date.wMonth, date.wDay,
                tm.wHour, tm.wMinute, tm.wSecond,
                freeze ? L"freeze" : L"offset",
                children ? L"--children" : L"--no-children",
                interval, g.running ? L" --start" : L"");
 
-    HINSTANCE result = ShellExecuteW(dlg, L"runas", g.exePath.c_str(), params, g.exeDir.c_str(),
+    std::wstring arguments;
+    if (IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED) {
+        for (const auto& file : TsSplitExeList(dir)) arguments += L"--exe \"" + file + L"\" ";
+    } else arguments = L"--dir \"" + dir + L"\" ";
+    arguments += params;
+    HINSTANCE result = ShellExecuteW(dlg, L"runas", g.exePath.c_str(), arguments.c_str(), g.exeDir.c_str(),
                                      SW_SHOWNORMAL);
     if ((INT_PTR)result <= 32)
     {
@@ -2030,10 +2063,17 @@ void BrowseFolder(HWND dlg){
 
     DWORD flags = 0;
     dialog->GetOptions(&flags);
-    dialog->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    const bool files = IsDlgButtonChecked(dlg, IDC_CHK_FILES) == BST_CHECKED;
+    dialog->SetOptions(flags | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST |
+                       (files ? (FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST) : FOS_PICKFOLDERS));
+    if (files) {
+        COMDLG_FILTERSPEC filter = { L"可执行程序 (*.exe)", L"*.exe" };
+        dialog->SetFileTypes(1, &filter);
+        dialog->SetTitle(L"选择一个或多个 EXE（Ctrl / Shift 多选）");
+    }
 
     std::wstring current = TrimW(GetDlgText(dlg, IDC_EDIT_DIR));
-    if (!current.empty())
+    if (!current.empty() && !files)
     {
         IShellItem* folder = nullptr;
         if (SUCCEEDED(SHCreateItemFromParsingName(current.c_str(), nullptr,
@@ -2046,16 +2086,25 @@ void BrowseFolder(HWND dlg){
 
     if (SUCCEEDED(dialog->Show(dlg)))
     {
-        IShellItem* item = nullptr;
-        if (SUCCEEDED(dialog->GetResult(&item)))
+        IShellItemArray* items = nullptr;
+        if (SUCCEEDED(dialog->GetResults(&items)))
         {
-            PWSTR path = nullptr;
-            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
-            {
-                SetDlgItemTextW(dlg, IDC_EDIT_DIR, path);
-                CoTaskMemFree(path);
+            std::vector<std::wstring> paths;
+            DWORD count = 0;
+            items->GetCount(&count);
+            for (DWORD i = 0; i < count; ++i) {
+                IShellItem* item = nullptr;
+                if (SUCCEEDED(items->GetItemAt(i, &item))) {
+                    PWSTR path = nullptr;
+                    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                        paths.push_back(path);
+                        CoTaskMemFree(path);
+                    }
+                    item->Release();
+                }
             }
-            item->Release();
+            if (!paths.empty()) SetDlgItemTextW(dlg, IDC_EDIT_DIR, TsJoinExeList(paths).c_str());
+            items->Release();
         }
     }
     dialog->Release();
@@ -2065,8 +2114,14 @@ void BrowseFolder(HWND dlg){
 
 void ApplyCommandLine(HWND dlg)
 {
-    if (!g_cli.dir.empty())
+    if (!g_cli.dir.empty()) {
         SetDlgItemTextW(dlg, IDC_EDIT_DIR, g_cli.dir.c_str());
+        CheckDlgButton(dlg, IDC_CHK_FILES, BST_UNCHECKED);
+    }
+    if (!g_cli.exes.empty()) {
+        SetDlgItemTextW(dlg, IDC_EDIT_DIR, TsJoinExeList(g_cli.exes).c_str());
+        CheckDlgButton(dlg, IDC_CHK_FILES, BST_CHECKED);
+    }
 
     if (!g_cli.time.empty())
     {
@@ -2102,6 +2157,7 @@ void ApplyCommandLine(HWND dlg)
 void InitDialog(HWND dlg)
 {
     g.dialog = dlg;
+    SendDlgItemMessageW(dlg, IDC_EDIT_DIR, EM_SETLIMITTEXT, 262144, 0);
 
 
     SYSTEMTIME now = {};
@@ -2472,7 +2528,15 @@ void ParseCommandLine()
     {
         std::wstring arg = argv[i];
         if (arg == L"--dir" && i + 1 < argc)
+        {
             g_cli.dir = argv[++i];
+            g_cli.exes.clear();
+        }
+        else if (arg == L"--exe" && i + 1 < argc)
+        {
+            g_cli.dir.clear();
+            g_cli.exes.push_back(argv[++i]);
+        }
         else if (arg == L"--time" && i + 1 < argc)
             g_cli.time = argv[++i];
         else if (arg == L"--mode" && i + 1 < argc)
@@ -2544,8 +2608,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int)
 
     if (!g.logPath.empty())
     {
-        if (_wfopen_s(&g.logFile, g.logPath.c_str(), L"ab") != 0)
-            g.logFile = nullptr;
+        g.logFile = _wfsopen(g.logPath.c_str(), L"ab", _SH_DENYWR);
     }
 
     INT_PTR result = DialogBoxParamW(instance, MAKEINTRESOURCEW(IDD_MAIN), nullptr,

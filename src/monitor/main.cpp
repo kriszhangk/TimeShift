@@ -7,6 +7,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <share.h>
 #include <stdlib.h>
 #include <limits.h>
 #include <wchar.h>
@@ -143,6 +144,7 @@ bool ReadFileUtf8(const std::wstring& path, std::wstring& out)
 struct Options
 {
     std::wstring watchDir;
+    std::vector<std::wstring> watchExes;
     std::wstring targetTime;
     std::wstring configPath;
     std::wstring logPath;
@@ -214,6 +216,14 @@ bool ApplyConfigKey(const std::wstring& key, const std::wstring& value, Options&
     if (EqualsNoCase(key, L"WatchDir") || EqualsNoCase(key, L"Dir"))
     {
         opt.watchDir = value;
+        if (!value.empty()) opt.watchExes.clear();
+        return true;
+    }
+    if (EqualsNoCase(key, L"Exe"))
+    {
+        if (value.empty()) { err = L"Exe 不能为空"; return false; }
+        opt.watchDir.clear();
+        opt.watchExes.push_back(value);
         return true;
     }
     if (EqualsNoCase(key, L"TargetTime") || EqualsNoCase(key, L"Time"))
@@ -342,6 +352,7 @@ bool LoadConfigFile(const std::wstring& path, Options& opt, std::wstring& err)
 bool ParseCommandLine(int argc, wchar_t** argv, Options& opt, std::wstring& err)
 {
     bool afterDashes = false;
+    bool cliExes = false;
 
     // Pass 1: config path / help / version / run.
     for (int i = 1; i < argc; ++i)
@@ -429,6 +440,16 @@ bool ParseCommandLine(int argc, wchar_t** argv, Options& opt, std::wstring& err)
                 return false;
             }
             opt.watchDir = argv[++i];
+            opt.watchExes.clear();
+            cliExes = false;
+            continue;
+        }
+        if (arg == L"--exe")
+        {
+            if (i + 1 >= argc || !argv[i + 1][0]) { err = L"--exe 缺少文件路径"; return false; }
+            if (!cliExes) { opt.watchExes.clear(); cliExes = true; }
+            opt.watchDir.clear();
+            opt.watchExes.push_back(argv[++i]);
             continue;
         }
         if (arg == L"--time" || arg == L"-t")
@@ -563,6 +584,7 @@ void PrintUsage()
     LogLine(L"  TimeShift.exe run [选项] -- <exe> [参数...]   直接启动一个程序并注入");
     LogLine(L"");
     LogLine(L"监控选项:");
+    LogLine(L"  --exe <文件>          精确监控 EXE，可重复指定多个文件");
     LogLine(L"  --dir <目录>          要监控的目录");
     LogLine(L"  --time <时间>         目标时间，如 \"2020-01-01 10:00:00\"（本地时间）");
     LogLine(L"                        加 \" UTC\" 后缀或末尾 Z 表示 UTC");
@@ -608,7 +630,8 @@ void PrintBanner(const std::wstring& dir, const TsConfig& cfg, const Options& op
     int64_t target = cfg.targetUtc100ns;
     LogLine(L"================================================================");
     LogLine(L"  TimeShift - 目录进程时间虚拟化");
-    LogLine(L"  监控目录 : %s", dir.c_str());
+    if (opt.watchExes.empty()) LogLine(L"  监控目录 : %s", dir.c_str());
+    else for (const auto& file : opt.watchExes) LogLine(L"  监控 EXE : %s", file.c_str());
     LogLine(L"  目标时间 : %s (本地) = %s (UTC)",
             TsFormatLocal(target).c_str(), TsFormatUtc(target).c_str());
     LogLine(L"  模式     : %s", cfg.mode == kTsModeFreeze
@@ -627,7 +650,7 @@ void PrintBanner(const std::wstring& dir, const TsConfig& cfg, const Options& op
 int RunMonitor(const Options& opt)
 {
     std::wstring dir;
-    if (!TsNormalizeDir(opt.watchDir, dir) || !TsIsDirectory(dir))
+    if (opt.watchExes.empty() && (!TsNormalizeDir(opt.watchDir, dir) || !TsIsDirectory(dir)))
     {
         LogLine(L"监控目录不存在: %s", opt.watchDir.c_str());
         return 3;
@@ -655,6 +678,7 @@ int RunMonitor(const Options& opt)
     TsEngine engine;
     TsEngineOptions engineOptions;
     engineOptions.watchDir = dir;
+    engineOptions.watchExes = opt.watchExes;
     engineOptions.cfg = cfg;
     engineOptions.pollMs = opt.pollMs;
     engineOptions.delayMs = opt.delayMs;
@@ -768,7 +792,7 @@ int wmain(int argc, wchar_t** argv)
     }
     if (opt.version)
     {
-        LogLine(L"TimeShift 1.0 (%s)", sizeof(void*) == 8 ? L"x64" : L"x86");
+        LogLine(L"TimeShift 1.1 (%s)", sizeof(void*) == 8 ? L"x64" : L"x86");
         return 0;
     }
 
@@ -780,17 +804,16 @@ int wmain(int argc, wchar_t** argv)
             return 2;
         }
     }
-    else if (opt.watchDir.empty() || opt.targetTime.empty())
+    else if ((opt.watchDir.empty() && opt.watchExes.empty()) || opt.targetTime.empty())
     {
-        LogLine(L"缺少 --dir 或 --time，也可以在 config.ini 中配置");
+        LogLine(L"缺少 --dir/--exe 或 --time，也可以在 config.ini 中配置");
         PrintUsage();
         return 2;
     }
 
     if (!opt.logPath.empty())
     {
-        if (_wfopen_s(&g_logFile, opt.logPath.c_str(), L"ab") != 0)
-            g_logFile = nullptr;
+        g_logFile = _wfsopen(opt.logPath.c_str(), L"ab", _SH_DENYWR);
     }
 
     int result = opt.runMode ? RunOnce(opt) : RunMonitor(opt);

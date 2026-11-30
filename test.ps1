@@ -25,6 +25,23 @@ function Run-Capture([string[]]$arguments) {
     return $out
 }
 
+# Explicit process arguments avoid Windows PowerShell native-command marshalling
+# differences. Keep a timeout so a broken probe cannot hang the suite.
+function Invoke-Probe([string]$path) {
+    $capture = Join-Path $env:TEMP ('timeshift-probe-' + [guid]::NewGuid().ToString('N') + '.out')
+    $parameters = @($args | ForEach-Object { '"' + $_ + '"' })
+    $startOptions = @{FilePath=$path; PassThru=$true; WindowStyle='Hidden'; RedirectStandardOutput=$capture}
+    if ($parameters.Count) { $startOptions.ArgumentList = $parameters }
+    $process = Start-Process @startOptions
+    try {
+        if (-not $process.WaitForExit(15000)) {
+            Stop-Process -Id $process.Id -Force
+            throw "Probe timed out: $path"
+        }
+        return Get-Content -LiteralPath $capture -Raw -Encoding UTF8
+    } finally { Remove-Item -LiteralPath $capture -ErrorAction SilentlyContinue }
+}
+
 foreach ($file in @($exe, $probe, $probe32)) {
     if (-not (Test-Path -LiteralPath $file)) { throw "Missing $file; run build.ps1 first" }
 }
@@ -44,7 +61,7 @@ $forwarded = Run-Capture @('run', '--wait', '--time', '2020-05-01 12:00:00', '--
 Check 'target options stay after --' ($forwarded -match '--help --config missing.ini' -and $forwarded -match '\[\+\]') $forwarded
 
 # 1. probe works without injection (real time)
-$real = & $probe 2>&1 | Out-String
+$real = Invoke-Probe $probe 2>&1 | Out-String
 Check "probe runs standalone" ($real -match 'RESULT local=\d{4}-\d{2}-\d{2}') ''
 
 # 2. run mode, offset, x64
@@ -84,8 +101,8 @@ Copy-Item $probe (Join-Path $testdir 'TimeProbe.exe') -Force
 Copy-Item $probe32 (Join-Path $testdir 'TimeProbe32.exe') -Force
 
 # Warm up the freshly copied binaries (antivirus may delay the first launch).
-& (Join-Path $testdir 'TimeProbe.exe') --delay 50 | Out-Null
-& (Join-Path $testdir 'TimeProbe32.exe') --delay 50 | Out-Null
+Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 50 | Out-Null
+Invoke-Probe (Join-Path $testdir 'TimeProbe32.exe') --delay 50 | Out-Null
 
 $monOut = Join-Path $env:TEMP 'timeshift_monitor_test.out'
 $mon = Start-Process -FilePath $exe -ArgumentList @('--dir', "`"$testdir`"", '--time', '"2020-05-01 12:00:00"') `
@@ -93,11 +110,11 @@ $mon = Start-Process -FilePath $exe -ArgumentList @('--dir', "`"$testdir`"", '--
 Start-Sleep -Seconds 3
 $watched = ''
 for ($i = 0; $i -lt 3; $i++) {
-    $watched = & (Join-Path $testdir 'TimeProbe.exe') --delay 800 2>&1 | Out-String
+    $watched = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 800 2>&1 | Out-String
     if ($watched -match 'RESULT local=2020-05-01 12:00') { break }
     Start-Sleep -Milliseconds 500
 }
-$watched86 = & (Join-Path $testdir 'TimeProbe32.exe') --delay 800 2>&1 | Out-String
+$watched86 = Invoke-Probe (Join-Path $testdir 'TimeProbe32.exe') --delay 800 2>&1 | Out-String
 Start-Sleep -Milliseconds 300
 if (-not $mon.HasExited) { Stop-Process -Id $mon.Id -Force -ErrorAction SilentlyContinue }
 
@@ -108,11 +125,11 @@ Check "monitor mode x86" ($watched86 -match 'RESULT local=2020-05-01 12:00') $wa
 $nested = Join-Path $testdir 'sub\deep'
 New-Item -ItemType Directory -Force -Path $nested | Out-Null
 Copy-Item $probe (Join-Path $nested 'TimeProbe.exe') -Force
-& (Join-Path $nested 'TimeProbe.exe') --delay 50 | Out-Null
+Invoke-Probe (Join-Path $nested 'TimeProbe.exe') --delay 50 | Out-Null
 $monNested = Start-Process -FilePath $exe -ArgumentList @('--dir', "`"$testdir`"", '--time', '"2020-05-01 12:00:00"') `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP 'timeshift_nested.out')
 Start-Sleep -Seconds 2
-$nestedOut = & (Join-Path $nested 'TimeProbe.exe') --delay 700 2>&1 | Out-String
+$nestedOut = Invoke-Probe (Join-Path $nested 'TimeProbe.exe') --delay 700 2>&1 | Out-String
 Start-Sleep -Milliseconds 300
 if (-not $monNested.HasExited) { Stop-Process -Id $monNested.Id -Force -ErrorAction SilentlyContinue }
 Check "nested sub-folder is watched" ($nestedOut -match 'RESULT local=2020-05-01 12:00') $nestedOut
@@ -121,7 +138,7 @@ Check "nested sub-folder is watched" ($nestedOut -match 'RESULT local=2020-05-01
 $monRoot = Start-Process -FilePath $exe -ArgumentList @('--dir', [IO.Path]::GetPathRoot($probe), '--time', '"2020-05-01 12:00:00"') `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP 'timeshift_root.out')
 Start-Sleep -Seconds 2
-$rootProbeOut = & $probe --delay 700 2>&1 | Out-String
+$rootProbeOut = Invoke-Probe $probe --delay 700 2>&1 | Out-String
 Start-Sleep -Milliseconds 300
 if (-not $monRoot.HasExited) { Stop-Process -Id $monRoot.Id -Force -ErrorAction SilentlyContinue }
 Check "drive root is watched" ($rootProbeOut -match 'RESULT local=2020-05-01 12:00') $rootProbeOut
@@ -131,8 +148,8 @@ $monDelay = Start-Process -FilePath $exe `
     -ArgumentList @('--dir', "`"$testdir`"", '--time', '"2020-05-01 12:00:00"', '--delay', '1500') `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP 'timeshift_delay.out')
 Start-Sleep -Seconds 2
-$shortOut = & (Join-Path $testdir 'TimeProbe.exe') --delay 200 2>&1 | Out-String
-$longOut = & (Join-Path $testdir 'TimeProbe.exe') --delay 2600 2>&1 | Out-String
+$shortOut = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 200 2>&1 | Out-String
+$longOut = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 2600 2>&1 | Out-String
 Start-Sleep -Milliseconds 300
 if (-not $monDelay.HasExited) { Stop-Process -Id $monDelay.Id -Force -ErrorAction SilentlyContinue }
 Check "delay: short-lived process not injected" ($shortOut -match ("RESULT local=" + (Get-Date).Year)) $shortOut
@@ -143,17 +160,17 @@ $monMax = Start-Process -FilePath $exe `
     -ArgumentList @('--dir', "`"$testdir`"", '--time', '"2020-05-01 12:00:00"', '--max-injections', '1') `
     -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:TEMP 'timeshift_max.out')
 Start-Sleep -Seconds 2
-$firstOut = & (Join-Path $testdir 'TimeProbe.exe') --delay 900 2>&1 | Out-String
+$firstOut = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 900 2>&1 | Out-String
 Start-Sleep -Seconds 2
 $stopped = $monMax.HasExited
-$secondOut = & (Join-Path $testdir 'TimeProbe.exe') --delay 900 2>&1 | Out-String
+$secondOut = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 900 2>&1 | Out-String
 if (-not $monMax.HasExited) { Stop-Process -Id $monMax.Id -Force -ErrorAction SilentlyContinue }
 Check "injection limit stops monitoring" `
     ($stopped -and $firstOut -match 'RESULT local=2020-05-01 12:00' -and $secondOut -match ("RESULT local=" + (Get-Date).Year)) `
     ($firstOut + $secondOut)
 
 # 9. processes outside the directory keep the real time
-$outside = & $probe 2>&1 | Out-String
+$outside = Invoke-Probe $probe 2>&1 | Out-String
 $year = (Get-Date).Year
 Check "outside process keeps real time" ($outside -match ("RESULT local=" + $year)) $outside
 
@@ -165,7 +182,7 @@ if (-not $SkipGui -and (Test-Path $guiExe)) {
         -ArgumentList @('--dir', "`"$testdir`"", '--time', '"2020-05-01 12:00:00"', '--start', '--no-handoff', '--delay', '0', '--max-injections', '0') `
         -PassThru -WindowStyle Hidden -RedirectStandardOutput $guiOut -RedirectStandardError ($guiOut + '.err')
     Start-Sleep -Seconds 2
-    $guiProbe = & (Join-Path $testdir 'TimeProbe.exe') --delay 700 2>&1 | Out-String
+    $guiProbe = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 700 2>&1 | Out-String
     Check "GUI monitoring" ($guiProbe -match 'RESULT local=2020-05-01 12:00') $guiProbe
 
     $gui.CloseMainWindow() | Out-Null
@@ -175,7 +192,7 @@ if (-not $SkipGui -and (Test-Path $guiExe)) {
     Check "GUI closes and stops monitoring" ($guis.Count -eq 0) ''
     foreach ($p in $guis) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
-    $afterGui = & (Join-Path $testdir 'TimeProbe.exe') --delay 200 2>&1 | Out-String
+    $afterGui = Invoke-Probe (Join-Path $testdir 'TimeProbe.exe') --delay 200 2>&1 | Out-String
     Check "no monitoring after GUI closed" ($afterGui -match ("RESULT local=" + $year)) $afterGui
 
     # 11. GUI self-test button (needs build\tools\click.exe)
@@ -219,10 +236,12 @@ if (-not $SkipGui -and (Test-Path $guiExe)) {
         Write-Host "[SKIP] GUI self-test (explicitly skipped or click.exe missing; build.ps1 -Tools enables it)" -ForegroundColor Yellow
     }
 } else {
-    Write-Host "[SKIP] GUI test (TimeShiftGui.exe not built)" -ForegroundColor Yellow
+    Write-Host "[SKIP] GUI test (-SkipGui specified or TimeShiftGui.exe missing)" -ForegroundColor Yellow
 }
 
 Write-Host ""
+& (Join-Path $root 'tests\exe_watch.ps1') -SkipGui:$SkipGui
+Check 'exact EXE selection integration suite' ($LASTEXITCODE -eq 0) ''
 Write-Host ("passed: {0}  failed: {1}" -f $passed, $failed) -ForegroundColor Cyan
 if ($failed -ne 0) { exit 1 }
 exit 0

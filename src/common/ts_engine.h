@@ -30,6 +30,7 @@ using TsLogFn = std::function<void(const std::wstring&)>;
 struct TsEngineOptions
 {
     std::wstring     watchDir;
+    std::vector<std::wstring> watchExes; // exact file targets, overrides watchDir
     TsConfig         cfg = {};
     int              pollMs = 10;
     int              delayMs = 0;        // wait this long after detection before injecting

@@ -178,6 +178,65 @@ bool TsPathUnderDir(const std::wstring& image, const std::wstring& dir)
     return false;
 }
 
+bool TsNormalizeExePath(const std::wstring& path, std::wstring& out)
+{
+    std::wstring full;
+    if (!TsNormalizeDir(path, full) || !TsFileExists(full)) return false;
+    if (full.size() < 4 || _wcsicmp(full.c_str() + full.size() - 4, L".exe") != 0)
+        return false;
+    HANDLE file = CreateFileW(full.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    wchar_t buffer[32768];
+    DWORD n = GetFinalPathNameByHandleW(file, buffer, _countof(buffer), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle(file);
+    if (!n || n >= _countof(buffer)) return false;
+    full.assign(buffer, n);
+    if (full.compare(0, 8, L"\\\\?\\UNC\\") == 0) full = L"\\\\" + full.substr(8);
+    else if (full.compare(0, 4, L"\\\\?\\") == 0) full.erase(0, 4);
+    out = full;
+    return true;
+}
+
+bool TsMatchesTarget(const std::wstring& image, const std::wstring& dir,
+                     const std::vector<std::wstring>& files)
+{
+    if (files.empty()) return TsPathUnderDir(image, dir);
+    for (const auto& file : files)
+        if (_wcsicmp(image.c_str(), file.c_str()) == 0) return true;
+    std::wstring normalized;
+    if (!TsNormalizeExePath(image, normalized)) return false;
+    for (const auto& file : files)
+        if (_wcsicmp(normalized.c_str(), file.c_str()) == 0) return true;
+    return false;
+}
+
+std::vector<std::wstring> TsSplitExeList(const std::wstring& text)
+{
+    std::vector<std::wstring> files;
+    size_t start = 0;
+    do {
+        size_t end = text.find(L'|', start);
+        std::wstring item = text.substr(start, end == std::wstring::npos ? end : end - start);
+        size_t first = item.find_first_not_of(L" \t\r\n\"");
+        if (first != std::wstring::npos)
+            files.push_back(item.substr(first, item.find_last_not_of(L" \t\r\n\"") - first + 1));
+        if (end == std::wstring::npos) break;
+        start = end + 1;
+    } while (start <= text.size());
+    return files;
+}
+
+std::wstring TsJoinExeList(const std::vector<std::wstring>& files)
+{
+    std::wstring result;
+    for (const auto& file : files) {
+        if (!result.empty()) result += L" | ";
+        result += file;
+    }
+    return result;
+}
+
 bool TsReadTextFileUtf8(const std::wstring& path, std::wstring& out)
 {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,

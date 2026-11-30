@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string>
+#include <vector>
 
 #define TS_MAGIC   0x54485354u   // 'TSHT'
 #define TS_VERSION 1u
@@ -73,6 +74,15 @@ bool         TsIsDirectory(const std::wstring& path);
 
 // True when `image` lives inside `dir` (case-insensitive, path-boundary aware).
 bool         TsPathUnderDir(const std::wstring& image, const std::wstring& dir);
+
+// Validates an existing .exe and resolves its absolute, long, final path.
+bool TsNormalizeExePath(const std::wstring& path, std::wstring& out);
+// File targets take precedence over the directory; comparisons use full paths.
+bool TsMatchesTarget(const std::wstring& image, const std::wstring& dir,
+                     const std::vector<std::wstring>& files);
+// The GUI uses | (not a valid Windows filename character) as its list separator.
+std::vector<std::wstring> TsSplitExeList(const std::wstring& text);
+std::wstring TsJoinExeList(const std::vector<std::wstring>& files);
 
 bool         TsReadTextFileUtf8(const std::wstring& path, std::wstring& out);
 bool         TsWriteTextFileUtf8(const std::wstring& path, const std::wstring& text);

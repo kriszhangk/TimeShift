@@ -371,14 +371,28 @@ bool TsEngine::Start(const TsEngineOptions& options, TsLogFn log, std::wstring* 
             *error = L"监控已在运行";
         return false;
     }
-    if (options.watchDir.empty())
+    if (options.watchDir.empty() && options.watchExes.empty())
     {
         if (error)
-            *error = L"没有指定监控目录";
+            *error = L"没有指定监控目录或 EXE 文件";
         return false;
     }
 
     m_options = options;
+    m_options.watchExes.clear();
+    for (const auto& path : options.watchExes)
+    {
+        std::wstring normalized;
+        if (!TsNormalizeExePath(path, normalized))
+        {
+            if (error) *error = L"EXE 文件不存在或无法访问: " + path;
+            return false;
+        }
+        bool duplicate = false;
+        for (const auto& existing : m_options.watchExes)
+            if (_wcsicmp(existing.c_str(), normalized.c_str()) == 0) duplicate = true;
+        if (!duplicate) m_options.watchExes.push_back(normalized);
+    }
     if (m_options.pollMs < 1)
         m_options.pollMs = 1;
     if (m_options.pollMs > 5000)
@@ -543,6 +557,7 @@ void TsEngine::Run()
         }
     }
 
+    LogMessage(*m_shared, L"[ready] 监控就绪");
     while (InterlockedCompareExchange(&m_stop, 0, 0) == 0 && !m_shared->stopRequested.load())
     {
         Sleep((DWORD)m_options.pollMs);
@@ -597,7 +612,7 @@ void TsEngine::HandleNewProcess(DWORD pid)
         return;
 
     std::wstring image(imagePath, size);
-    if (!TsPathUnderDir(image, m_options.watchDir))
+    if (!TsMatchesTarget(image, m_options.watchDir, m_options.watchExes))
         return;
     if ((!m_ownImage.empty() && _wcsicmp(image.c_str(), m_ownImage.c_str()) == 0) ||
         (!m_options.paths.inject32.empty() &&

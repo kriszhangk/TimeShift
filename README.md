@@ -95,6 +95,24 @@ TimeShiftGui.exe --dir D:\TestDir --time "2020-05-01 12:00:00" --start --log D:\
 
 ![深色](docs/gui-dark.png)
 
+### 指定一个或多个 EXE（v1.1 新增）
+
+![指定多个 EXE](docs/gui-exe.png)
+
+勾选 **指定 EXE（可多选）**，点击“浏览…”打开文件选择器，使用 Ctrl / Shift 选择多个 `.exe`。
+也可在“监控目标”输入框填写完整路径，多个文件用 ` | ` 分隔，例如：
+
+```text
+D:\Apps\AppA.exe | E:\Other Apps\AppB.exe
+```
+
+监控会按文件的完整路径精确匹配：同文件夹中的其他程序、其他文件夹的同名 EXE 不受影响。
+默认仍会向选中程序创建的子进程传播；如果只需要选中的 EXE 生效，取消“同时注入子进程”。
+选中的 EXE 启动自己的新实例时，该实例仍会按文件监控规则生效。
+切换回目录模式只需取消该勾选并选择目录。选择会保存到 GUI 设置，下次自动恢复。
+仍然只处理开始监控后新启动的进程；已经打开的程序需要重新启动。
+EXE 模式的“测试注入”仅检查注入引擎，不会主动启动用户选中的程序；请手动启动目标确认效果。
+
 ## 2. 命令行版本
 
 ### 2.1 监控目录
@@ -128,7 +146,32 @@ bin\x64\TimeShift.exe --dir D:\TestDir --time "2020-01-01 10:00:00" --mode offse
 [18:41:18.103] [+] PID 14028  D:\TestDir\app.exe  (x64)
 ```
 
-### 2.2 直接启动一个程序（零竞态）
+### 2.2 指定 EXE 文件
+
+```bat
+bin\x64\TimeShift.exe --exe "D:\Apps\AppA.exe" --time "2020-05-01 12:00:00" --mode freeze
+bin\x64\TimeShift.exe --exe "D:\Apps\AppA.exe" --exe "E:\Other Apps\AppB.exe" --time "2020-05-01 12:00:00" --no-children
+```
+
+`--exe` 可以重复指定，支持不同目录以及 x64 / x86 混合选择。路径必须是已存在的 `.exe` 文件，
+可用绝对路径或相对当前工作目录的路径。界面也支持同样的重复 `--exe` 参数。
+
+配置文件可重复写 `Exe=`：
+
+```ini
+[TimeShift]
+Exe=D:\Apps\AppA.exe
+Exe=E:\Other Apps\AppB.exe
+TargetTime=2020-05-01 12:00:00
+Mode=freeze
+IncludeChildren=0
+```
+
+目录与文件是两种监控方式。命令行第一次 `--exe` 会替换配置中的目录或文件列表，后续 `--exe` 追加；
+`--dir` 会切回目录模式并清空之前的文件选择。配置中非空的 `WatchDir=` 切回目录模式，
+`Exe=` 则切换为文件模式并追加文件；建议每份配置仅使用其中一种方式。
+
+### 2.3 直接启动一个程序（零竞态）
 
 ```bat
 bin\x64\TimeShift.exe run --time "2020-01-01 10:00:00" -- D:\TestDir\app.exe
@@ -138,11 +181,12 @@ bin\x64\TimeShift.exe run --wait --time "2020-01-01 10:00:00" -- cmd.exe /c date
 `run` 模式用 `CREATE_SUSPENDED` 创建目标、注入完成后再恢复主线程，
 所以目标进程**第一条指令执行前** Hook 就已经就位，不存在竞态，适合验证“程序启动瞬间读时间”的场景。
 
-### 2.3 参数速查
+### 2.4 参数速查
 
 | 参数 | 说明 |
 |------|------|
 | `--dir <目录>` | 要监控的目录 |
+| `--exe <文件>` | 精确监控一个 EXE，可重复传入指定多个文件 |
 | `--time <时间>` | 目标时间，如 `"2020-01-01 10:00:00"`；加 ` UTC` 后缀或末尾 `Z` 表示 UTC |
 | `--mode offset\|freeze` | 时间流逝 / 冻结 |
 | `--interval <毫秒>` | 进程轮询间隔，默认 10 |
@@ -304,6 +348,7 @@ TimeShift/
 ├─ StartTimeShift.cmd     启动本地编译或便携包中的 GUI
 ├─ config.ini             命令行版配置示例
 ├─ test.ps1               自动化验证脚本
+├─ tests/                 时间/路径回归与指定 EXE 集成测试
 ├─ docs/                  界面截图
 ├─ src/
 │  ├─ common/             共享内存配置、时间解析、注入、监控内核（ts_engine）、路径工具

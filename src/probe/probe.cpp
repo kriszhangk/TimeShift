@@ -165,7 +165,7 @@ bool ReadTextFile(const std::wstring& path, std::wstring& out)
     return true;
 }
 
-bool SpawnChild()
+bool SpawnChild(const std::wstring& childExe)
 {
     wchar_t self[32768] = {};
     if (GetModuleFileNameW(nullptr, self, (DWORD)_countof(self)) == 0)
@@ -178,7 +178,8 @@ bool SpawnChild()
     DeleteFileW(outPath);
 
     wchar_t command[4096];
-    swprintf_s(command, L"\"%s\" --quiet --out \"%s\"", self, outPath);
+    swprintf_s(command, L"\"%s\" --quiet --out \"%s\"",
+               childExe.empty() ? self : childExe.c_str(), outPath);
 
     STARTUPINFOW si = { sizeof(si) };
     PROCESS_INFORMATION pi = {};
@@ -226,6 +227,7 @@ int wmain(int argc, wchar_t** argv)
     int sleepMs = 0;
     int delayMs = 0;
     bool spawnChild = false;
+    std::wstring childExe;
     std::wstring outPath;
 
     for (int i = 1; i < argc; ++i)
@@ -239,6 +241,8 @@ int wmain(int argc, wchar_t** argv)
             delayMs = _wtoi(argv[++i]);
         else if (arg == L"--spawn-child")
             spawnChild = true;
+        else if (arg == L"--child-exe" && i + 1 < argc)
+            childExe = argv[++i];
         else if (arg == L"--out" && i + 1 < argc)
             outPath = argv[++i];
         else if (arg == L"--quiet")
@@ -270,7 +274,7 @@ int wmain(int argc, wchar_t** argv)
     }
 
     if (spawnChild)
-        SpawnChild();
+        SpawnChild(childExe);
 
     if (g_file)
         fclose(g_file);

@@ -32,3 +32,5 @@
 #define IDC_LBL_UNIT_MS1    1025
 #define IDC_LBL_UNIT_MS2    1026
 #define IDC_LBL_UNIT_COUNT  1027
+
+#define IDC_CHK_FILES       1028
