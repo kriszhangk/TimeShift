@@ -1,0 +1,31 @@
+name: Windows build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build x64 and x86
+        shell: powershell
+        run: ./build.ps1 -Clean
+      - name: Run regression and integration tests
+        shell: powershell
+        run: ./test.ps1 -SkipGui
+      - name: Prepare portable package
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path build/package | Out-Null
+          Copy-Item bin/x64, bin/x86 -Destination build/package -Recurse
+          Remove-Item build/package/x64/TimeShiftTests.exe
+          Copy-Item README.md, config.ini, StartTimeShift.cmd -Destination build/package
+          Copy-Item docs -Destination build/package -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimeShift-windows-x64-x86
+          path: build/package/

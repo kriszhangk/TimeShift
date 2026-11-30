@@ -1,0 +1,15 @@
+/bin/
+/build/
+/testdir/
+*.log
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.user
+.vs/
+.vscode/
+.env
+.env.*
+!.env.example
